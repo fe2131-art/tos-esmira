@@ -1,0 +1,213 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # ESMira v3.7.6 is a self-hosted
+    # server for experience sampling
+    # (ESM / EMA) research studies:
+    # design studies and
+    # questionnaires in the web admin
+    # interface, publish them to
+    # participants, and collect and
+    # export their answers on your
+    # own NAS. Packaged unmodified
+    # from the upstream author's
+    # Docker Hub image
+    # jodlidev/esmira:v3.7.6,
+    # version-pinned for amd64 and
+    # arm64 (verified from the Docker
+    # Hub API), not latest. One
+    # container (PHP 8.5 + Apache);
+    # all state is plain files in the
+    # data folders below, so no
+    # external database is needed.
+    # Licence: AGPL-3.0 (upstream
+    # LICENSE bundled verbatim as
+    # upstream-LICENSE.txt); ESMira
+    # is developed at Karl Landsteiner
+    # University and by its
+    # contributors. The upstream
+    # project kindly asks users to
+    # cite Lewetz & Stieger (2024),
+    # Behavior Research Methods,
+    # doi:10.3758/s13428-023-02194-2,
+    # in publications that used it.
+    # IMPORTANT, verified against the
+    # upstream documentation: the
+    # free ESMira smartphone apps
+    # (Android / iOS) only connect to
+    # a server that is reachable
+    # through HTTPS under a domain
+    # name; they will not connect to
+    # a plain HTTP or LAN IP address.
+    # This package publishes plain
+    # HTTP on port 18671, which is
+    # enough for the admin interface
+    # (setup, study and questionnaire
+    # design, data export) and for
+    # the deprecated web version of
+    # questionnaires on your LAN. To
+    # run studies with the smartphone
+    # apps, put this port behind your
+    # own HTTPS reverse proxy with a
+    # domain name and a valid TLS
+    # certificate, as the upstream
+    # Docker guide describes. Do not
+    # publish port 18671 directly to
+    # the internet: it is plain
+    # unencrypted HTTP and study
+    # answers can be sensitive
+    # research data. You are
+    # responsible for participant
+    # consent, ethics approval and
+    # data protection for your
+    # studies.
+    image: jodlidev/esmira:v3.7.6
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # Two mounts inside the single
+    # app data folder: data is the
+    # ESMira data folder
+    # (/var/www/html/esmira_data)
+    # with every study, questionnaire
+    # answer dataset, uploaded media
+    # file, participant message,
+    # reward code, account (password
+    # hashes only), permission and
+    # snapshot, and config is
+    # /var/www/html/backend/config
+    # with the server configuration
+    # file configs.php. Privacy:
+    # research answers stay in these
+    # folders on this NAS only; keep
+    # the app data folder and any
+    # backup of it private, and
+    # deleting the app data folder
+    # deletes all studies and answers
+    # with it. Data is kept until an
+    # administrator deletes the
+    # study or the data in the admin
+    # interface. The image also
+    # declares an Apache
+    # sites-enabled volume; this
+    # package deliberately does not
+    # mount it, so the image default
+    # site stays in place and no
+    # extra folder is created in the
+    # app data folder.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data/esmira_data:/var/www/html/esmira_data
+      - /Volume1/DockerAppData/__APP_ID__/data/config:/var/www/html/backend/config
+    # Web interface:
+    # http://<NAS>:18671/ and the
+    # admin interface at
+    # http://<NAS>:18671/?admin
+    # (port 80 inside the container).
+    # The image Apache also listens
+    # on container port 443, but no
+    # TLS site or certificate is
+    # configured by default and this
+    # package does not publish it.
+    # No other port is published.
+    # Authentication, verified live:
+    # there is no fixed default
+    # password and no
+    # self-registration. On first
+    # start the setup page asks you
+    # to choose the administrator
+    # user name and password and to
+    # confirm the data path; leave
+    # the data path at its default so
+    # answers stay in the app data
+    # folder above. Complete the
+    # setup immediately after first
+    # start, because until then
+    # anyone who can reach the port
+    # can run it and claim the admin
+    # account; afterwards the setup
+    # is disabled (verified live).
+    # Further accounts are created
+    # by an administrator only.
+    # Passwords are stored as
+    # password hashes, never in
+    # plain text, and repeated wrong
+    # passwords temporarily block
+    # logins. Keep the port on your
+    # trusted LAN or behind your own
+    # HTTPS reverse proxy (see the
+    # smartphone app note above).
+    ports:
+      - "18671:80"
+    # No credentials are set here and
+    # no secret is written in this
+    # file; accounts are created in
+    # the setup page and the admin
+    # interface. Third-party
+    # connection disclosure: by
+    # default the server sends
+    # nothing to the developers and
+    # there is no telemetry; study
+    # answers are stored only in the
+    # app data folder. The public
+    # about page loads its text from
+    # esmira.kl.ac.at when a visitor
+    # opens it, and participant pages
+    # link to the ESMira apps in the
+    # Google Play and Apple app
+    # stores. Optional features stay
+    # off until an administrator
+    # configures them: a fallback
+    # server (study data is then
+    # synchronised with that other
+    # ESMira server), plugins, and
+    # forwarding an error report to
+    # another server. The admin
+    # interface also offers a
+    # self-update download; do not
+    # use it in this package, because
+    # it replaces server files inside
+    # the container and is lost when
+    # the container is recreated.
+    # Update by installing a newer
+    # TOS package instead.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+    # user: "0:0" is DELIBERATE and
+    # required: the upstream image
+    # has no USER, its entrypoint
+    # chowns the data folders to the
+    # www-data user 33:33 on every
+    # start, and Apache starts as
+    # root to bind port 80 and to
+    # write its logs, then its
+    # worker processes drop to
+    # www-data 33:33. Starting the
+    # container as 33:33 would break
+    # the chown and the port 80
+    # bind. No privileged mode, host
+    # networking, extra capabilities
+    # or docker socket are needed
+    # beyond binding the container
+    # port 80 as root inside the
+    # container.
+    user: "0:0"
+    # Healthcheck: HTTP-GET the
+    # front page on port 80 with the
+    # curl shipped in the image
+    # (verified live that it answers
+    # 200 once Apache and PHP are
+    # up). The start period covers
+    # the entrypoint permission fix
+    # and data migration check.
+    healthcheck:
+      test: ["CMD", "curl", "--noproxy", "*", "-fsS", "-o", "/dev/null", "http://127.0.0.1:80/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+x-app-meta:
+  web:
+    port: 18671
+    protocol: http
