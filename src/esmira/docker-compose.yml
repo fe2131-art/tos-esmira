@@ -102,12 +102,12 @@ services:
     # http://<NAS>:18671/ and the
     # admin interface at
     # http://<NAS>:18671/?admin
-    # (port 80 inside the container).
-    # The image Apache also listens
-    # on container port 443, but no
-    # TLS site or certificate is
-    # configured by default and this
-    # package does not publish it.
+    # (port 8080 inside the container).
+    # mod_ssl is enabled but no TLS
+    # site is configured, so Apache
+    # does not listen on container
+    # port 443 and this package does
+    # not publish it.
     # No other port is published.
     # Authentication, verified live:
     # there is no fixed default
@@ -137,7 +137,7 @@ services:
     # HTTPS reverse proxy (see the
     # smartphone app note above).
     ports:
-      - "18671:80"
+      - "18671:8080"
     # No credentials are set here and
     # no secret is written in this
     # file; accounts are created in
@@ -173,35 +173,59 @@ services:
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - no_proxy=127.0.0.1,localhost
-    # user: "0:0" is DELIBERATE and
-    # required: the upstream image
-    # has no USER, its entrypoint
-    # chowns the data folders to the
-    # www-data user 33:33 on every
-    # start, and Apache starts as
-    # root to bind port 80 and to
-    # write its logs, then its
-    # worker processes drop to
-    # www-data 33:33. Starting the
-    # container as 33:33 would break
-    # the chown and the port 80
-    # bind. No privileged mode, host
-    # networking, extra capabilities
-    # or docker socket are needed
-    # beyond binding the container
-    # port 80 as root inside the
-    # container.
-    user: "0:0"
+    # Non-root (uid 1000) by
+    # design (V1 rectification,
+    # v3.7.6-1): the upstream
+    # entrypoint chowns the data
+    # folders and Apache binds
+    # port 80 as root, so the
+    # wrapper below (see
+    # entrypoint) reproduces the
+    # entrypoint work as uid 1000
+    # and runs Apache on port 8080
+    # with its config copied to
+    # /tmp. The TOS installer
+    # chowns the data folders to
+    # this UID. No privileged mode,
+    # host networking, extra
+    # capabilities or docker socket.
+    user: "1000:1000"
     # Healthcheck: HTTP-GET the
-    # front page on port 80 with the
-    # curl shipped in the image
+    # front page on port 8080 with
+    # the curl shipped in the image
     # (verified live that it answers
     # 200 once Apache and PHP are
     # up). The start period covers
-    # the entrypoint permission fix
-    # and data migration check.
+    # the Apache config copy to /tmp
+    # and the data migration check.
+    # Entrypoint wrapper (V1 rectification): reproduces the
+    # upstream entrypoint (data chown + migration + exec)
+    # as uid 1000, and runs Apache on 8080 with its whole
+    # config directory copied to /tmp (mod_md removed;
+    # no MDomain is configured so it does nothing). The
+    # chown targets the compose user (1000:1000) so it is
+    # a no-op on installer-owned folders; || true keeps
+    # an old root-owned file (e.g. esmira_data/VERSION)
+    # from aborting the start. The image Cmd lands as an
+    # unused positional parameter of sh -c.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        chown -R 1000:1000 /var/www/html/backend/config/ || true
+        chown -R 1000:1000 /var/www/html/esmira_data || true
+        php -r "require_once '/var/www/html/backend/autoload.php'; backend\MigrationManager::autoRun();"
+        rm -rf /tmp/apache2 /tmp/apache2-run /tmp/apache2-lock /tmp/apache2-log
+        mkdir -p /tmp/apache2-run /tmp/apache2-lock /tmp/apache2-log
+        cp -r /etc/apache2 /tmp/apache2
+        sed -i -e 's/^Listen 80$/Listen 8080/' /tmp/apache2/ports.conf
+        sed -i -e 's/<VirtualHost \*:80>/<VirtualHost *:8080>/' /tmp/apache2/sites-available/000-default.conf
+        rm -f /tmp/apache2/mods-enabled/md.load /tmp/apache2/mods-enabled/md.conf
+        export APACHE_RUN_DIR=/tmp/apache2-run APACHE_LOCK_DIR=/tmp/apache2-lock APACHE_LOG_DIR=/tmp/apache2-log
+        exec apache2-foreground -d /tmp/apache2
     healthcheck:
-      test: ["CMD", "curl", "--noproxy", "*", "-fsS", "-o", "/dev/null", "http://127.0.0.1:80/"]
+      test: ["CMD", "curl", "--noproxy", "*", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 30s
       timeout: 10s
       retries: 3
