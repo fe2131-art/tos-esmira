@@ -206,8 +206,10 @@ services:
     # chown targets the compose user (1000:1000) so it is
     # a no-op on installer-owned folders; || true keeps
     # an old root-owned file (e.g. esmira_data/VERSION)
-    # from aborting the start. The image Cmd lands as an
-    # unused positional parameter of sh -c.
+    # from aborting the start. The image Cmd
+    # (apache2-foreground) is discarded by the
+    # entrypoint override; the wrapper execs it
+    # explicitly below.
     entrypoint:
       - /bin/sh
       - -c
